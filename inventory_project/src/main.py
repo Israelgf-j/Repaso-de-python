@@ -116,12 +116,10 @@ def main():
     args = parser.parse_args()
 
     # Nombres de archivos base (puedes cambiarlos aquí centralizadamente)
-    nombre_csv_capacidad = 'Inv 24 Nov 2026.csv'
-    #nombre_csv_productividad = '23 Noviembre 2026 - unicos.csv'
-    #nombre_csv_productividad = 'Test FI2654.csv'
-    #nombre_csv_productividad = 'Test FI2669.csv'
-    #nombre_csv_productividad = 'Test 2 FI.csv'
-    nombre_csv_productividad = 'Test Plain.csv'
+    nombre_csv_capacidad = 'Inv 04 Dic 2026.csv'
+    #nombre_csv_productividad = '26 Noviembre 2026 TA.csv'
+    nombre_csv_productividad = '04 Diciembre 2026.csv'
+    
 
     # 4. Orquestador: Dependiendo de lo que pida el usuario, ejecuta una función u otra
     if args.reporte == '24hrs':

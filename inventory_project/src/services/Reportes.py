@@ -1,13 +1,114 @@
 from datetime import datetime, timedelta
 from itertools import chain
 
+
+
 def resumen_productividad_por_usuario(datos):
     """
-    Reconstruye movimientos productivos mediante secuencias consecutivas
-    de load_number y genera contadores por fecha laboral, usuario y turno.
+        Función: resumen_productividad_por_usuario(datos)
 
-    Acepta cursores SQLite3, sqlite3.Row, diccionarios y tuplas
-    cuando el cursor proporciona description.
+    Objetivo
+
+    Procesar registros históricos de movimientos logísticos y productivos para reconstruir secuencias de movimientos asociados a una misma carga (load_number), identificar su origen y destino final, clasificarlos según las reglas de negocio establecidas y generar indicadores de productividad por usuario, fecha laboral y turno.
+
+    La función permite transformar registros individuales de movimientos en información consolidada que facilita el análisis de productividad operativa.
+
+    Parámetros
+
+    datos
+
+    Fuente de registros que contiene el historial de movimientos.
+
+    Se admiten los siguientes formatos:
+
+    Cursores de SQLite3.
+    Objetos sqlite3.Row.
+    Diccionarios.
+    Tuplas, siempre que el cursor proporcione el atributo description con los nombres de las columnas.
+
+    Los registros deben contener los encabezados requeridos para realizar el procesamiento.
+
+    Funcionamiento general
+
+    La función realiza las siguientes operaciones:
+
+    Validación de encabezados: verifica que los registros contengan todas las columnas necesarias para el análisis, independientemente del orden en que aparezcan.
+    Clasificación de ubicaciones: establece familias logísticas a partir de los prefijos de las ubicaciones de origen y destino.
+    Filtrado de actividades: excluye actividades administrativas o no productivas definidas en actividades_excluidas.
+    Reconstrucción de secuencias: agrupa registros consecutivos que comparten el mismo load_number y usuario, identificando el origen inicial y el último destino registrado.
+    Asignación de fecha laboral y turno: determina la fecha laboral y el turno correspondientes a partir de la fecha y hora del primer registro de cada secuencia.
+    Validación de movimientos: verifica que las secuencias tengan origen, destino y fecha válidos.
+    Clasificación de movimientos: identifica la categoría del movimiento mediante la combinación de las familias logísticas de origen y destino.
+    Consolidación de productividad: contabiliza cargas, movimientos productivos, categorías y detalles de ubicaciones por usuario, fecha laboral y turno.
+    Generación de diagnósticos: calcula indicadores generales que permiten evaluar la integridad y consistencia de los registros procesados.
+    Construcción del reporte: organiza los resultados en una estructura de datos que puede utilizarse para generar reportes, tablas, dashboards o análisis posteriores.
+    Reglas de negocio principales
+    Una secuencia se identifica mediante la combinación de load_number y user_id.
+    Los registros deben ser consecutivos para pertenecer a una misma secuencia.
+    El origen corresponde a la ubicación inicial de la secuencia.
+    El destino corresponde a la última ubicación registrada dentro de la secuencia.
+    Cuando una misma carga continúa en una nueva secuencia consecutiva, se intenta utilizar el último destino conocido como origen del siguiente movimiento.
+    La fecha laboral y el turno se determinan utilizando la fecha y hora del primer registro de la secuencia.
+    Los movimientos incompletos no se contabilizan como movimientos productivos.
+    Las cargas sin identificador se excluyen de la reconstrucción de movimientos.
+    Las actividades administrativas especificadas se excluyen del procesamiento.
+    Cada secuencia contabilizada representa una carga para el grupo de fecha laboral, usuario y turno correspondiente.
+    Definición de turnos
+    Horario	Turno	Fecha laboral
+    23:00 a 06:59	23:00-07:00	Día anterior
+    07:00 a 14:59	07:00-15:00	Día actual
+    15:00 a 22:59	15:00-23:00	Día actual
+
+    El turno nocturno considera que las operaciones realizadas entre las 23:00 y las 06:59 pertenecen a una misma jornada laboral, por lo que las operaciones realizadas antes de las 07:00 se asignan al día calendario anterior.
+
+    Valor de retorno
+
+    La función devuelve un diccionario con dos elementos principales:
+
+    diagnosticos
+
+    Contiene los indicadores generales del procesamiento, incluyendo:
+
+    Filas procesadas.
+    Filas excluidas por actividad.
+    Cargas únicas.
+    Secuencias identificadas.
+    Cambios de secuencia.
+    Secuencias incompletas.
+    Cargas sin identificador.
+    Ubicaciones desconocidas.
+    Cambios de usuario.
+    Cambios de fecha o turno.
+    Movimientos productivos.
+    Movimientos clasificados.
+    Movimientos sin categoría específica.
+    Registros inválidos.
+
+    reportes
+
+    Contiene una lista de resultados agrupados por fecha laboral, usuario y turno.
+
+    Cada elemento incluye:
+
+    fecha_laboral: fecha a la que pertenece la operación.
+    usuario: identificador del usuario responsable.
+    turno: turno operativo correspondiente.
+    cargas_unicas: cantidad de secuencias contabilizadas.
+    movimientos_productivos: cantidad de movimientos válidos.
+    categorias: contadores por tipo de movimiento.
+    detalle_ubicaciones: frecuencia de cada combinación de origen y destino.
+    detalle_por_categoria: detalle de ubicaciones separado por categoría de movimiento.
+    Consideraciones
+
+    La función procesa los registros en una sola pasada, sin necesidad de cargar todo el conjunto de datos en memoria.
+
+    La reconstrucción de secuencias depende del orden en que se reciben los registros. Por lo tanto, es importante que la consulta de origen entregue los movimientos en el orden cronológico y de agrupación esperado.
+
+    La clasificación de movimientos depende de los prefijos de ubicación y de las reglas definidas en reglas_movimientos. Los movimientos internos dentro de la misma familia física de rack se consideran repetidos; los traslados entre familias físicas de rack son productivos. ASH/AST identifican bahías de preparación de embarques Supply y STG identifica abastecimiento a producción.
+
+    Uso esperado
+
+    La información generada puede utilizarse para analizar la productividad individual de los operadores, comparar turnos, identificar patrones de movimientos logísticos y detectar inconsistencias en los registros operativos.
     """
 
     # ---------------------------------------------------------
@@ -28,113 +129,301 @@ def resumen_productividad_por_usuario(datos):
         "supplier_lot_number"
     }
 
+    
     # ---------------------------------------------------------
-    # 2. Familias de ubicaciones
+    # 2. PREFIJOS Y FAMILIAS DE UBICACIONES
     # ---------------------------------------------------------
 
     prefijos_ubicacion = [
         ("CRITICALTRAY", "CHAROLAS"),
+        ("BRCTRAY18", "RECIBO"),
         ("FINISH", "PRODUCCION"),
+        ("RECALL", "PRODUCCION"),
+        ("TRAY", "PRODUCCION"),
+        
         ("BRCST", "RECIBO"),
         ("BLDST", "RECIBO"),
-        ("RECALL", "RETRABAJO"),
         ("TRAY", "CHAROLAS"),
+
         ("HOI", "HOI"),
         ("HO0", "HO0"),
         ("HO1", "HO1"),
         ("HOO", "HOO"),
         ("HOS", "HOS"),
-        ("ASH", "EMBARQUE"),
-        ("AST", "EMBARQUE"),
+
+        ("ASH", "SUPPLY_STG"),
+        ("AST", "SUPPLY_STG"),
         ("STG", "PRODUCCION"),
         ("RTN", "RETORNO"),
-        ("A1", "RACK"),
-        ("A2", "RACK"),
-        ("B1", "RACK"),
-        ("C1", "RACK"),
-        ("G1", "RACK"),
-        ("F1", "RACK"),
-        ("F2", "RACK"),
-        ("E1", "RACK"),
-        ("E2", "RACK"),
-        ("D1", "RACK")
+
+        ("A1", "RACK_SUPPLY"),
+        ("A2", "RACK_SUPPLY"),
+
+        ("B1", "RACK_WH"),
+        ("C1", "RACK_WH"),
+        ("D1", "RACK_WH"),
+
+        ("G1", "RACK_COVACHA"),
+
+        ("F1", "RACK_EXTERNO"),
+        ("F2", "RACK_EXTERNO"),
+
+        ("E1", "RACK_CHEMATE"),
+        ("E2", "RACK_CHEMATE"),
     ]
 
-    familias_logisticas = {"HOI", "HO0", "HO1", "HOO", "HOS", "RECIBO", "EMBARQUE", "PRODUCCION"}
+    # ---------------------------------------------------------
+    # 3. NORMALIZACIÓN DE FAMILIAS PARA CLASIFICACIÓN
+    # ---------------------------------------------------------
+
+    # Familia física -> Familia utilizada por las reglas.
+
+    familias_clasificacion = {
+        "RACK_SUPPLY": "RACK",
+        "RACK_WH": "RACK",
+        "RACK_COVACHA": "RACK",
+        "RACK_EXTERNO": "RACK",
+        "RACK_CHEMATE": "RACK",
+
+        "HO0": "SUPPLY",
+        "HO1": "SUPPLY",
+
+        "HOI": "HOI",
+        "HOO": "HOO",
+        "HOS": "HOS",
+
+        "RECIBO": "RECIBO",
+        "PRODUCCION": "PRODUCCION",
+        "RETORNO": "RETORNO",
+        "EMBARQUE": "EMBARQUE",
+
+        "SUPPLY_STG": "SUPPLY_STG",
+        "CHAROLAS": "CHAROLAS",
+    }
+
+    # Familias que participan en la clasificación logística.
+
+    familias_logisticas = {
+        "RACK",
+        "SUPPLY",
+        "HOI",
+        "HOO",
+        "HOS",
+        "RECIBO",
+        "PRODUCCION",
+        "EMBARQUE",
+        "RETORNO",
+        "SUPPLY_STG",
+        "CHAROLAS",
+    }
 
     # ---------------------------------------------------------
-    # 3. Reglas específicas de clasificación
+    # 4. REGLAS ESPECÍFICAS DE MOVIMIENTOS
     # ---------------------------------------------------------
 
     reglas_movimientos = {
-        ("RACK", "RACK"): "RACK_A_RACK",
+        # RACK hacia otras familias.
         ("RACK", "HOO"): "RACK_A_HOO",
         ("RACK", "RECIBO"): "RACK_A_RECIBO",
         ("RACK", "EMBARQUE"): "RACK_A_EMBARQUE",
         ("RACK", "HOI"): "RACK_A_HOI",
+        ("RACK", "SUPPLY"): "RACK_A_SUPPLY",
+        ("RACK", "PRODUCCION"): "RACK_A_PRODUCCION",
+        ("RACK", "SUPPLY_STG"): "RACK_A_SUPPLY_STG",
+
+        # HOI_WH: entrada al almacén.
         ("HOI", "RACK"): "HOI_A_RACK",
+        ("HOI", "PRODUCCION"): "HOI_A_PRODUCCION",
+        ("HOI", "RECIBO"): "HOI_A_RECIBO",
+        ("HOI", "EMBARQUE"): "HOI_A_EMBARQUE",
+        ("HOI", "SUPPLY"): "HOI_A_SUPPLY",
+
+        # HOO_WH: salida del almacén.
         ("HOO", "RACK"): "HOO_A_RACK",
         ("HOO", "PRODUCCION"): "HOO_A_PRODUCCION",
         ("HOO", "EMBARQUE"): "HOO_A_EMBARQUE",
+        ("HOO", "RECIBO"): "HOO_A_RECIBO",
+        ("HOO", "SUPPLY"): "HOO_A_SUPPLY",
+        ("HOO", "SUPPLY_STG"): "HOO_A_SUPPLY_STG",
+
+        # RECIBO.
         ("RECIBO", "RACK"): "RECIBO_A_RACK",
         ("RECIBO", "HOI"): "RECIBO_A_HOI",
-        ("RECIBO", "HO0"): "RECIBO_A_HO_SUPPLY",
-        ("RECIBO", "HO1"): "RECIBO_A_HO_SUPPLY",
+        ("RECIBO", "SUPPLY"): "RECIBO_A_SUPPLY",
         ("RECIBO", "HOO"): "RECIBO_A_HOO",
+
+        # SUPPLY: HO0 y HO1.
+        ("SUPPLY", "RACK"): "SUPPLY_A_RACK",
+        ("SUPPLY", "PRODUCCION"): "SUPPLY_A_PRODUCCION",
+        ("SUPPLY", "EMBARQUE"): "SUPPLY_A_EMBARQUE",
+        ("SUPPLY", "RECIBO"): "SUPPLY_A_RECIBO",
+        ("SUPPLY", "SUPPLY_STG"): "SUPPLY_A_SUPPLY_STG",
+
+        # Producción, FINISH y retornos.
         ("PRODUCCION", "HOI"): "PRODUCCION_A_WH",
         ("RETORNO", "HOI"): "PRODUCCION_A_WH",
-        ("PRODUCCION", "HO0"): "PRODUCCION_A_SUPPLY",
-        ("PRODUCCION", "HO1"): "PRODUCCION_A_SUPPLY"
+        ("PRODUCCION", "SUPPLY"): "PRODUCCION_A_SUPPLY",
+        ("PRODUCCION", "SUPPLY_STG"): "PRODUCCION_A_SUPPLY_STG",
+        ("RETORNO", "PRODUCCION"): "RETORNO_A_PRODUCCION",
+        ("RETORNO", "SUPPLY_STG"): "RETORNO_A_SUPPLY_STG",
+
+        # CHAROLAS / CRITICALTRAY hacia entradas de almacén.
+        ("CHAROLAS", "HOI"): "CHAROLAS_A_HOI",
+        ("CHAROLAS", "SUPPLY"): "CHAROLAS_A_SUPPLY",
+        ("CHAROLAS", "RACK"): "CHAROLAS_A_RACK",
+        ("CHAROLAS", "PRODUCCION"): "CHAROLAS_A_PRODUCCION",
     }
 
-    nombres_categorias = [
-        "RACK_A_RACK",
-        "RACK_A_HOO",
-        "RACK_A_RECIBO",
-        "RACK_A_EMBARQUE",
-        "RACK_A_HOI",
-        "HOI_A_RACK",
-        "HOO_A_RACK",
-        "HOO_A_PRODUCCION",
-        "HOO_A_EMBARQUE",
-        "RECIBO_A_RACK",
-        "RECIBO_A_HOI",
-        "RECIBO_A_HOO",
-        "RECIBO_A_HO_SUPPLY",
-        "PRODUCCION_A_WH",
-        "PRODUCCION_A_SUPPLY",
+    # ---------------------------------------------------------
+    # 5. CATEGORÍAS AUTOMÁTICAS
+    # ---------------------------------------------------------
+
+    categorias_no_productivas = {
+        "MOVIMIENTOS_REPETIDOS",
+    }
+
+    # Categorías generadas por reglas específicas y generales.
+
+    categorias_generales = {
         "ENTRE_FAMILIAS_LOGISTICAS",
+        "MOVIMIENTOS_REPETIDOS",
         "HOI_OTRAS",
         "HOO_OTRAS",
         "RECIBO_OTRAS",
-        "MOVIMIENTOS_REPETIDOS",
-        "OTROS_MOVIMIENTOS"
-    ]
+        "OTROS_MOVIMIENTOS",
+        "RACK_ENTRE_ALMACENES",
+    }
+
+    nombres_categorias = sorted(
+        set(reglas_movimientos.values())
+        | categorias_generales
+    )
 
     # ---------------------------------------------------------
-    # 4. Diagnósticos generales
+    # 6. FUNCIONES AUXILIARES DE CLASIFICACIÓN
+    # ---------------------------------------------------------
+
+    # Los prefijos más largos tienen prioridad.
+    prefijos_ordenados = sorted(
+        prefijos_ubicacion,
+        key=lambda elemento: len(elemento[0]),
+        reverse=True
+    )
+
+    def obtener_familia(ubicacion):
+        """
+        Obtiene la familia física y la familia de clasificación
+        de una ubicación.
+        """
+
+        if ubicacion is None:
+            return "OTRAS", "OTRAS"
+
+        ubicacion = str(ubicacion).strip().upper()
+
+        if not ubicacion:
+            return "OTRAS", "OTRAS"
+
+        for prefijo, familia in prefijos_ordenados:
+
+            if ubicacion.startswith(prefijo):
+
+                familia_clasificacion = familias_clasificacion.get(
+                    familia,
+                    familia
+                )
+
+                return familia, familia_clasificacion
+
+        return "OTRAS", "OTRAS"
+
+
+    def clasificar_movimiento(origen, destino):
+        """Clasifica el movimiento usando familias físicas y operativas."""
+
+        familia_origen, clasificacion_origen = obtener_familia(origen)
+        familia_destino, clasificacion_destino = obtener_familia(destino)
+
+        par_familias = (clasificacion_origen, clasificacion_destino)
+
+        # Los traslados entre sububicaciones de la misma familia física
+        # de rack son repetidos. Entre tipos de rack distintos sí cuentan
+        # como movimiento productivo.
+        if clasificacion_origen == "RACK" and clasificacion_destino == "RACK":
+            if familia_origen == familia_destino:
+                categoria = "MOVIMIENTOS_REPETIDOS"
+            else:
+                categoria = "RACK_ENTRE_ALMACENES"
+
+        # Las reglas explícitas tienen prioridad sobre las automáticas.
+        elif par_familias in reglas_movimientos:
+            categoria = reglas_movimientos[par_familias]
+
+        # HOI1 -> HOI2 y HOO2 -> HOO3, entre otros movimientos
+        # internos de la misma familia, son movimientos repetidos.
+        elif (
+            clasificacion_origen == clasificacion_destino
+            and clasificacion_origen in familias_logisticas
+        ):
+            categoria = "MOVIMIENTOS_REPETIDOS"
+
+        elif (
+            clasificacion_origen in familias_logisticas
+            and clasificacion_destino in familias_logisticas
+        ):
+            categoria = "ENTRE_FAMILIAS_LOGISTICAS"
+
+        elif clasificacion_origen == "HOI":
+            categoria = "HOI_OTRAS"
+        elif clasificacion_origen == "HOO":
+            categoria = "HOO_OTRAS"
+        elif clasificacion_origen == "RECIBO":
+            categoria = "RECIBO_OTRAS"
+        else:
+            categoria = "OTROS_MOVIMIENTOS"
+
+        return {
+            "familia_origen": familia_origen,
+            "familia_destino": familia_destino,
+            "clasificacion_origen": clasificacion_origen,
+            "clasificacion_destino": clasificacion_destino,
+            "categoria": categoria,
+        }
+
+    # ---------------------------------------------------------
+    # 7. Diagnósticos generales
     # ---------------------------------------------------------
 
     diagnosticos = {
         "filas_procesadas": 0,
         "filas_excluidas_activity_code": 0,
+
+        # Identificadores y secuencias.
         "cargas_unicas": 0,
         "secuencias_identificadas": 0,
+        "secuencias_procesadas": 0,
         "cambios_secuencia": 0,
         "secuencias_incompletas": 0,
+
+        # Calidad de registros.
         "cargas_sin_identificador": 0,
+        "registros_invalidos": 0,
         "ubicaciones_desconocidas": 0,
+
+        # Cambios operativos.
         "cambios_usuario": 0,
         "cambios_fecha_turno": 0,
+
+        # Productividad.
         "movimientos_productivos": 0,
         "movimientos_clasificados": 0,
         "movimientos_sin_categoria_especifica": 0,
-        "registros_invalidos": 0
+        "movimientos_excluidos_productividad": 0,
     }
 
 
     # ---------------------------------------------------------
-    # 4.1. Actividades excluidas
+    # 7.1. Actividades excluidas
     # ---------------------------------------------------------
 
     actividades_excluidas = {
@@ -144,7 +433,7 @@ def resumen_productividad_por_usuario(datos):
         }
 
     # ---------------------------------------------------------
-    # 5. Preparación del cursor y encabezados
+    # 8. Preparación del cursor y encabezados
     # ---------------------------------------------------------
 
     iterador = iter(datos)
@@ -191,7 +480,7 @@ def resumen_productividad_por_usuario(datos):
     }
 
     # ---------------------------------------------------------
-    # 6. Estructuras de acumulación
+    # 9. Estructuras de acumulación
     # ---------------------------------------------------------
 
     grupos = {}
@@ -200,7 +489,7 @@ def resumen_productividad_por_usuario(datos):
     secuencia = None
 
     # ---------------------------------------------------------
-    # 7. Procesamiento de una sola pasada
+    # 10. Procesamiento de una sola pasada
     # ---------------------------------------------------------
 
     if primera_fila is centinela:
@@ -239,7 +528,7 @@ def resumen_productividad_por_usuario(datos):
 
             
             # -------------------------------------------------
-            # 7.1 Ignorar actividades no productivas
+            # 10.1. Ignorar actividades no productivas
             # -------------------------------------------------
 
             if (
@@ -273,17 +562,24 @@ def resumen_productividad_por_usuario(datos):
             load_actual = None
 
         # -----------------------------------------------------
-        # 8. Detectar el final de una secuencia
+        # 11. Detectar el final de una secuencia
         # -----------------------------------------------------
 
-        if secuencia is not None and (load_actual != secuencia["load_number"] or usuario_actual != secuencia["usuario"]):
+        if secuencia is not None and (
+            es_fin
+            or load_actual != secuencia["load_number"]
+            or usuario_actual != secuencia["usuario"]
+        ):
+
+            diagnosticos["secuencias_procesadas"] += 1
 
             if not es_fin:
                 diagnosticos["cambios_secuencia"] += 1
 
             # Registrar cambios detectados dentro de la secuencia.
 
-            if secuencia["cambio_usuario"]:
+            # El cambio de usuario provoca el cierre de la secuencia actual.
+            if not es_fin and usuario_actual != secuencia["usuario"]:
                 diagnosticos["cambios_usuario"] += 1
 
             if secuencia["cambio_fecha_turno"]:
@@ -293,7 +589,7 @@ def resumen_productividad_por_usuario(datos):
             destino = secuencia["destino"]
 
             # -------------------------------------------------
-            # 9. Validar el movimiento
+            # 12. Validar el movimiento
             # -------------------------------------------------
 
             movimiento_valido = (
@@ -318,7 +614,10 @@ def resumen_productividad_por_usuario(datos):
                 if clave_grupo not in grupos:
                     grupos[clave_grupo] = {
                         "cargas_unicas": 0,
+                        "secuencias_procesadas": 0,
+                        "_cargas_registradas": set(),
                         "movimientos_productivos": 0,
+                        "movimientos_excluidos_productividad": 0,
                         "categorias": {
                             categoria: 0
                             for categoria in nombres_categorias
@@ -332,112 +631,74 @@ def resumen_productividad_por_usuario(datos):
 
                 grupo = grupos[clave_grupo]
 
-                # Una carga por secuencia, incluso si su ID reaparece.
+                grupo["secuencias_procesadas"] += 1
+                grupo["_cargas_registradas"].add(secuencia["load_number"])
 
-                grupo["cargas_unicas"] += 1
-
+                
                 # -------------------------------------------------
-                # 10. Clasificar solamente movimientos válidos
+                # 13. CLASIFICAR MOVIMIENTOS VÁLIDOS
                 # -------------------------------------------------
 
                 if movimiento_valido:
 
-                    # Determinar familias.
-
-                    familia_origen = next(
-                        (
-                            familia
-                            for prefijo, familia in prefijos_ubicacion
-                            if origen.startswith(prefijo)
-                        ),
-                        "OTRAS"
+                    resultado_clasificacion = clasificar_movimiento(
+                        origen,
+                        destino
                     )
 
-                    familia_destino = next(
-                        (
-                            familia
-                            for prefijo, familia in prefijos_ubicacion
-                            if destino.startswith(prefijo)
-                        ),
-                        "OTRAS"
-                    )
+                    categoria = resultado_clasificacion["categoria"]
 
-                    # Clasificación exclusiva.
+                    familia_origen = resultado_clasificacion["familia_origen"]
 
-                    par_familias = (
-                        familia_origen,
-                        familia_destino
-                    )
+                    familia_destino = resultado_clasificacion["familia_destino"]
 
-                    if par_familias in reglas_movimientos:
+                    # -------------------------------------------------
+                    # 14. ACTUALIZAR CONTADORES
+                    # -------------------------------------------------
 
-                        categoria = reglas_movimientos[par_familias]
+                    grupo["categorias"][categoria] += 1
 
-                    elif (
-                        familia_origen == familia_destino
-                        and (
-                            familia_origen in familias_logisticas
-                            or familia_origen == "RETORNO"
-                        )
-                    ):
+                    diagnosticos["movimientos_clasificados"] += 1
 
-                        categoria = "MOVIMIENTOS_REPETIDOS"
+                    # Movimientos productivos y no productivos.
 
-                    elif (
-                        familia_origen in familias_logisticas
-                        and familia_destino in familias_logisticas
-                    ):
+                    if categoria in categorias_no_productivas:
 
-                        categoria = "ENTRE_FAMILIAS_LOGISTICAS"
+                        grupo["movimientos_excluidos_productividad"] += 1
 
-                    elif familia_origen == "HOI":
-
-                        categoria = "HOI_OTRAS"
-
-                    elif familia_origen == "HOO":
-
-                        categoria = "HOO_OTRAS"
-
-                    elif familia_origen == "RECIBO":
-
-                        categoria = "RECIBO_OTRAS"
+                        diagnosticos["movimientos_excluidos_productividad"] += 1
 
                     else:
 
-                        categoria = "OTROS_MOVIMIENTOS"
+                        grupo["movimientos_productivos"] += 1
 
-                    # -------------------------------------------------
-                    # 11. Actualizar contadores
-                    # -------------------------------------------------
+                        diagnosticos["movimientos_productivos"] += 1
 
-                    grupo["movimientos_productivos"] += 1
-                    grupo["categorias"][categoria] += 1
-
-                    diagnosticos["movimientos_productivos"] += 1
-                    diagnosticos["movimientos_clasificados"] += 1
-
-                    # Guardar detalle de ubicaciones por categoría.
-
-                    detalle_categoria = grupo["detalle_por_categoria"][categoria]
-                    clave_detalle = (origen, destino)
-                    detalle_categoria[clave_detalle] = (detalle_categoria.get(clave_detalle, 0) + 1)
+                    # Movimientos sin clasificación específica.
 
                     if categoria == "OTROS_MOVIMIENTOS":
+
                         diagnosticos[
                             "movimientos_sin_categoria_especifica"
                         ] += 1
 
-                    # Contabilizar ubicaciones desconocidas.
+                    # Ubicaciones desconocidas.
 
                     if familia_origen == "OTRAS":
+
                         diagnosticos["ubicaciones_desconocidas"] += 1
 
                     if familia_destino == "OTRAS":
+
                         diagnosticos["ubicaciones_desconocidas"] += 1
 
-                    # Detalle por ubicación completa.
+                    # -------------------------------------------------
+                    # 15. DETALLES DE UBICACIONES
+                    # -------------------------------------------------
 
                     clave_detalle = (origen, destino)
+
+                    # Detalle general.
 
                     detalle = grupo["detalle_ubicaciones"]
 
@@ -445,8 +706,23 @@ def resumen_productividad_por_usuario(datos):
                         detalle.get(clave_detalle, 0) + 1
                     )
 
-                    ultimo_destino = secuencia["destino"]
+                    # Detalle por categoría.
+
+                    detalle_categoria = grupo["detalle_por_categoria"][categoria]
+
+                    detalle_categoria[clave_detalle] = (
+                        detalle_categoria.get(clave_detalle, 0) + 1
+                    )
+
+                    # Guardar último destino para continuación de carga.
+
+                    ultimo_destino = destino
+
                     ultimo_load = secuencia["load_number"]
+
+
+
+                    # -------------------------------------------------
 
             # La secuencia anterior ya fue procesada.
             secuencia = None
@@ -457,14 +733,14 @@ def resumen_productividad_por_usuario(datos):
             break
 
         # -----------------------------------------------------
-        # 12. Ignorar filas sin identificador
+        # 16. Ignorar filas sin identificador
         # -----------------------------------------------------
 
         if load_actual is None:
             continue
 
         # -----------------------------------------------------
-        # 13. Iniciar una nueva secuencia
+        # 17. Iniciar una nueva secuencia
         # -----------------------------------------------------
 
         if secuencia is None:
@@ -560,7 +836,7 @@ def resumen_productividad_por_usuario(datos):
             continue
 
         # -----------------------------------------------------
-        # 14. Continuar una secuencia existente
+        # 18. Continuar una secuencia existente
         # -----------------------------------------------------
 
         usuario_actual = valores["user_id"]
@@ -625,10 +901,10 @@ def resumen_productividad_por_usuario(datos):
             diagnosticos["registros_invalidos"] += 1
 
     # ---------------------------------------------------------
-    # 15. Construir resultados
+    # 19. Construir resultados
     # ---------------------------------------------------------
 
-    diagnosticos["cargas_unicas"] = len(cargas_registradas)
+    diagnosticos["cargas_unicas"] = len(cargas_registradas)     # cuenta las loads diferentes que hay en el archivo o que son cargadas al archivo, no importa si la load se proceso varias veces, es contada solo una vez.
 
     lista_reportes = []
 
@@ -640,15 +916,25 @@ def resumen_productividad_por_usuario(datos):
             "fecha_laboral": fecha,
             "usuario": usuario,
             "turno": turno,
-            "cargas_unicas": grupo["cargas_unicas"],
+
+            "secuencias_procesadas": grupo["secuencias_procesadas"],
+            "cargas_unicas": len(grupo["_cargas_registradas"]),
+
             "movimientos_productivos": grupo["movimientos_productivos"],
+
+            "movimientos_excluidos_productividad": grupo[
+                "movimientos_excluidos_productividad"
+            ],
+
             "categorias": grupo["categorias"],
+
             "detalle_ubicaciones": grupo["detalle_ubicaciones"],
+
             "detalle_por_categoria": grupo["detalle_por_categoria"]
         })
 
     # ---------------------------------------------------------
-    # 16. Diagnóstico general
+    # 20. Diagnóstico general
     # ---------------------------------------------------------
 
     print("\n========== DIAGNÓSTICO DE PRODUCTIVIDAD ==========")
@@ -664,6 +950,7 @@ def resumen_productividad_por_usuario(datos):
     }
 
 
+
 def mostrar_reporte_en_pantalla(lista_reporte):
     """
     Presenta los resultados de productividad.
@@ -675,25 +962,43 @@ def mostrar_reporte_en_pantalla(lista_reporte):
         return
 
     nombres = {
-        "RACK_A_RACK": "Rack → Rack",
         "RACK_A_HOO": "Rack → HOO",
         "RACK_A_RECIBO": "Rack → Recibo",
-        "RACK_A_EMBARQUE": "Rack → EMBARQUE",
+        "RACK_A_EMBARQUE": "Rack → Embarque",
         "RACK_A_HOI": "Rack → HOI",
+        "RACK_A_SUPPLY": "Rack → Supply",
+        "RACK_A_PRODUCCION": "Rack → Producción",
         "HOI_A_RACK": "HOI → Rack",
+        "HOI_A_PRODUCCION": "HOI → Producción",
+        "HOI_A_RECIBO": "HOI → Recibo",
+        "HOI_A_EMBARQUE": "HOI → Embarque",
+        "HOI_A_SUPPLY": "HOI → Supply",
         "HOO_A_RACK": "HOO → Rack",
-        "HOO_A_PRODUCCION": "HOO → PRODUCCION",
-        "HOO_A_EMBARQUE": "HOO → ASH/AST",
+        "HOO_A_PRODUCCION": "HOO → Producción",
+        "HOO_A_EMBARQUE": "HOO → Embarque",
+        "HOO_A_RECIBO": "HOO → Recibo",
+        "HOO_A_SUPPLY": "HOO → Supply",
         "RECIBO_A_RACK": "Recibo → Rack",
-        "RECIBO_A_HOI": "Recibo → HOI/HO0/HO1",
+        "RECIBO_A_HOI": "Recibo → HOI",
+        "RECIBO_A_SUPPLY": "Recibo → Supply",
         "RECIBO_A_HOO": "Recibo → HOO",
-        "RECIBO_A_HO_SUPPLY": "Recibo → HO0/HO1",
-
-        # De FINISH a Supply
-        "PRODUCCION_A_SUPPLY": "PRODUCCION → HO0/HO1",
-        # De RTN a Warehouse
-        "PRODUCCION_A_WH": "PRODUCCION → HOI",
-
+        "SUPPLY_A_RACK": "Supply → Rack",
+        "SUPPLY_A_PRODUCCION": "Supply → Producción",
+        "SUPPLY_A_EMBARQUE": "Supply → Embarque",
+        "SUPPLY_A_RECIBO": "Supply → Recibo",
+        "PRODUCCION_A_WH": "Producción/Retorno → HOI",
+        "PRODUCCION_A_SUPPLY": "Producción → Supply",
+        "RACK_A_SUPPLY_STG": "Rack → Bahías Supply (ASH/AST)",
+        "HOO_A_SUPPLY_STG": "HOO → Bahías Supply (ASH/AST)",
+        "SUPPLY_A_SUPPLY_STG": "HO0/HO1 → Bahías Supply (ASH/AST)",
+        "PRODUCCION_A_SUPPLY_STG": "Producción/FINISH → Bahías Supply (ASH/AST)",
+        "RETORNO_A_PRODUCCION": "RTN → Producción (STG)",
+        "RETORNO_A_SUPPLY_STG": "RTN → Bahías Supply (ASH/AST)",
+        "CHAROLAS_A_HOI": "Charolas → HOI",
+        "CHAROLAS_A_SUPPLY": "Charolas → HO0/HO1",
+        "CHAROLAS_A_RACK": "Charolas → Rack",
+        "CHAROLAS_A_PRODUCCION": "Charolas → Produccion",
+        "RACK_ENTRE_ALMACENES": "Rack → otro tipo de Rack",
         "ENTRE_FAMILIAS_LOGISTICAS": "Entre familias logísticas",
         "HOI_OTRAS": "HOI → otras ubicaciones",
         "HOO_OTRAS": "HOO → otras ubicaciones",
@@ -742,25 +1047,22 @@ def mostrar_reporte_en_pantalla(lista_reporte):
                 
                 print(f"  {nombre:35}: {cantidad:>6}")
 
+        # =========================================================================
+        # ======== Impresion de los movimientos extraños o no comtemplados ========
+        # =========================================================================
 
+        categorias = ["HOI_OTRAS", "HOO_OTRAS", "RECIBO_OTRAS", "OTROS_MOVIMIENTOS", "MOVIMIENTOS_REPETIDOS"]
 
+        for cat in categorias:
+            datos = reporte["detalle_por_categoria"].get(cat)
 
-        # Impresion de otros movimientos.
-        otros = reporte["detalle_por_categoria"]["OTROS_MOVIMIENTOS"]
+            if datos:
+                print(f"\n\t -- {cat} -- \n")
+                for (origen, destino), cantidad in datos.items():
+                    print(f"{origen} -> {destino}: {cantidad}")
 
-        if otros:
-
-            print("\nFecha:", reporte["fecha_laboral"])
-            print("Usuario:", reporte["usuario"])
-            print("Turno:", reporte["turno"])
-
-            print("\nOTROS MOVIMIENTOS:")
-
-            for (origen, destino), cantidad in otros.items():
-
-                print(
-                    f"{origen} -> {destino}: {cantidad}"
-                )
+                
+        print("\n" + "=" * 100)
 
         #break
 
@@ -768,13 +1070,7 @@ def mostrar_reporte_en_pantalla(lista_reporte):
 def mostrar_reporte_en_pantalla_consolidado(lista_reporte):
     """
     Presenta el reporte de productividad agrupado por fecha y turno.
-
-    Filas: categorías de movimientos.
-    Columnas: usuarios del turno.
-    Cada turno tiene su propia tabla.
-    No modifica los registros originales.
     """
-
     if not lista_reporte or not lista_reporte.get("reportes"):
         print("No existen movimientos para mostrar.")
         return
@@ -783,20 +1079,42 @@ def mostrar_reporte_en_pantalla_consolidado(lista_reporte):
     import shutil
 
     nombres = {
-        "RACK_A_RACK": "Rack-Rack",
         "RACK_A_HOO": "Rack-HOO",
         "RACK_A_RECIBO": "Rack-Recibo",
         "RACK_A_EMBARQUE": "Rack-Emb",
         "RACK_A_HOI": "Rack-HOI",
+        "RACK_A_SUPPLY": "Rack-Supply",
+        "RACK_A_PRODUCCION": "Rack-Prod",
         "HOI_A_RACK": "HOI-Rack",
+        "HOI_A_PRODUCCION": "HOI-Prod",
+        "HOI_A_RECIBO": "HOI-Rec",
+        "HOI_A_EMBARQUE": "HOI-Emb",
+        "HOI_A_SUPPLY": "HOI-Supply",
         "HOO_A_RACK": "HOO-Rack",
-        "HOO_A_PRODUCCION": "HOO-STG",
-        "HOO_A_EMBARQUE": "HOO-ASH/AST",
+        "HOO_A_PRODUCCION": "HOO-Prod",
+        "HOO_A_EMBARQUE": "HOO-Emb",
+        "HOO_A_RECIBO": "HOO-Rec",
+        "HOO_A_SUPPLY": "HOO-Supply",
         "RECIBO_A_RACK": "Rec-Rack",
         "RECIBO_A_HOI": "Rec-HOI",
+        "RECIBO_A_SUPPLY": "Rec-Supply",
         "RECIBO_A_HOO": "Rec-HOO",
-        "RECIBO_A_HO_SUPPLY": "Rec-Supply",
+        "SUPPLY_A_RACK": "Supply-Rack",
+        "SUPPLY_A_PRODUCCION": "Supply-Prod",
+        "SUPPLY_A_EMBARQUE": "Supply-Emb",
+        "SUPPLY_A_RECIBO": "Supply-Rec",
         "PRODUCCION_A_SUPPLY": "Prod-Supply",
+        "RACK_A_SUPPLY_STG": "Rack-ASH/AST",
+        "HOO_A_SUPPLY_STG": "HOO-ASH/AST",
+        "SUPPLY_A_SUPPLY_STG": "Supply-ASH/AST",
+        "PRODUCCION_A_SUPPLY_STG": "Prod-ASH/AST",
+        "RETORNO_A_PRODUCCION": "RTN-STG",
+        "RETORNO_A_SUPPLY_STG": "RTN-ASH/AST",
+        "CHAROLAS_A_HOI": "Charolas-HOI",
+        "CHAROLAS_A_SUPPLY": "Charolas-Supply",
+        "CHAROLAS_A_RACK": "Charolas-Rack",
+        "CHAROLAS_A_PRODUCCION": "Charolas-Produccion",
+        "RACK_ENTRE_ALMACENES": "Rack-Rack almacenes",
         "PRODUCCION_A_WH": "Prod-HOI",
         "ENTRE_FAMILIAS_LOGISTICAS": "Entre familias",
         "HOI_OTRAS": "HOI-Otras",
@@ -807,89 +1125,77 @@ def mostrar_reporte_en_pantalla_consolidado(lista_reporte):
     }
 
     reportes = lista_reporte["reportes"]
-
     fechas = {}
 
     for reporte in reportes:
         fecha = reporte["fecha_laboral"]
         turno = reporte["turno"]
-
-        fechas.setdefault(fecha, {})
-        fechas[fecha].setdefault(turno, [])
-
-        fechas[fecha][turno].append(reporte)
+        fechas.setdefault(fecha, {}).setdefault(turno, []).append(reporte)
 
     ancho_pantalla = shutil.get_terminal_size((120, 30)).columns
+    ancho_linea = min(ancho_pantalla, 100)
 
-    print("\n" + "=" * min(ancho_pantalla, 100))
+    print("\n" + "=" * ancho_linea)
     print("       REPORTE GENERAL DE PRODUCTIVIDAD")
-    print("=" * min(ancho_pantalla, 100))
+    print("=" * ancho_linea)
 
     for fecha, turnos in fechas.items():
-
         print(f"\nFECHA LABORAL: {fecha}")
-        print("=" * min(ancho_pantalla, 100))
+        print("=" * ancho_linea)
 
         for turno, registros in turnos.items():
-
             print(f"\nTURNO: {turno}")
-            print("-" * min(ancho_pantalla, 100))
+            print("-" * ancho_linea)
 
-            # Usuarios sin mostrar el turno en el encabezado
-            usuarios = [r["usuario"] for r in registros]
+            # 1. Recortar nombres muy largos si es necesario para evitar desbordes
+            usuarios = [str(r["usuario"])[:12] for r in registros]
 
-            ancho_categoria = 18
-            ancho_usuario = 9
+            # 2. Calcular ancho real dinámico (incluyendo 2 espacios de separación de tabulate)
+            ancho_categoria = 18  # "MOV. PRODUCTIVOS" mide 16 + 2 espacios
+            ancho_total = 9       # "TOTAL" mide 5 + margen + 2 espacios
+            ancho_max_usuario = max((len(u) for u in usuarios), default=5)
+            ancho_columna_usuario = max(ancho_max_usuario, 6) + 2
 
-            max_columnas = max(
-                1,
-                (ancho_pantalla - ancho_categoria - 8) // ancho_usuario
-            )
+            espacio_disponible = ancho_pantalla - ancho_categoria - ancho_total
+            max_columnas = max(1, espacio_disponible // ancho_columna_usuario)
 
             filas = []
 
             for categoria, nombre in nombres.items():
-
-                cantidades = [
-                    r["categorias"].get(categoria, 0)
-                    for r in registros
-                ]
-
-                # Ocultar categorías sin movimientos
+                cantidades = [r["categorias"].get(categoria, 0) for r in registros]
                 if not any(cantidades):
                     continue
-
                 filas.append([nombre] + cantidades + [sum(cantidades)])
 
-            # Resumen de cargas
             filas.append(
                 ["CARGAS"] +
                 [r["cargas_unicas"] for r in registros] +
                 [sum(r["cargas_unicas"] for r in registros)]
             )
 
-            # Resumen de movimientos productivos
             filas.append(
                 ["MOV. PRODUCTIVOS"] +
                 [r["movimientos_productivos"] for r in registros] +
                 [sum(r["movimientos_productivos"] for r in registros)]
             )
 
-            # Mostrar usuarios en grupos según el ancho de pantalla
+            # 3. Imprimir en bloques respetando el ancho real
             for inicio in range(0, len(usuarios), max_columnas):
-
                 fin = inicio + max_columnas
+                es_ultimo_bloque = fin >= len(usuarios)
 
-                encabezados = (["CATEGORÍA"] + usuarios[inicio:fin] + ["TOTAL"])
+                encabezados = ["CATEGORÍA"] + usuarios[inicio:fin]
+                if es_ultimo_bloque:
+                    encabezados.append("TOTAL TURNO")
 
                 filas_grupo = []
-
                 for fila in filas:
                     valores = fila[1 + inicio:1 + fin]
-
-                    filas_grupo.append(
-                        [fila[0]] + valores + [sum(valores)]
-                    )
+                    nueva_fila = [fila[0]] + valores
+                    # Solo agregamos el total general en el último bloque de columnas
+                    if es_ultimo_bloque:
+                        nueva_fila.append(fila[-1])
+                    filas_grupo.append(nueva_fila)
 
                 print(
                     tabulate(
@@ -901,9 +1207,9 @@ def mostrar_reporte_en_pantalla_consolidado(lista_reporte):
                     )
                 )
 
-                if fin < len(usuarios):
+                if not es_ultimo_bloque:
                     print("\n--- SIGUIENTES USUARIOS ---\n")
 
             print()
 
-    print("=" * min(ancho_pantalla, 100))
+    print("=" * ancho_linea)
