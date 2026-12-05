@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 from itertools import chain
+import pprint
 
 
 
@@ -1065,151 +1066,31 @@ def mostrar_reporte_en_pantalla(lista_reporte):
         print("\n" + "=" * 100)
 
         #break
+    
 
+    print("\n\n\nTOTAL DE REPORTES:")
+    print(len(lista_reporte["reportes"]))
 
-def mostrar_reporte_en_pantalla_consolidado(lista_reporte):
-    """
-    Presenta el reporte de productividad agrupado por fecha y turno.
-    """
-    if not lista_reporte or not lista_reporte.get("reportes"):
-        print("No existen movimientos para mostrar.")
-        return
+    print("\nCAMPOS GENERALES:")
+    pprint.pprint(lista_reporte["reportes"][0].keys())
 
-    from tabulate import tabulate
-    import shutil
+    print("\nTIPOS DE DATOS:")
+    for campo, valor in lista_reporte["reportes"][0].items():
+        print(campo, type(valor).__name__)
 
-    nombres = {
-        "RACK_A_HOO": "Rack-HOO",
-        "RACK_A_RECIBO": "Rack-Recibo",
-        "RACK_A_EMBARQUE": "Rack-Emb",
-        "RACK_A_HOI": "Rack-HOI",
-        "RACK_A_SUPPLY": "Rack-Supply",
-        "RACK_A_PRODUCCION": "Rack-Prod",
-        "HOI_A_RACK": "HOI-Rack",
-        "HOI_A_PRODUCCION": "HOI-Prod",
-        "HOI_A_RECIBO": "HOI-Rec",
-        "HOI_A_EMBARQUE": "HOI-Emb",
-        "HOI_A_SUPPLY": "HOI-Supply",
-        "HOO_A_RACK": "HOO-Rack",
-        "HOO_A_PRODUCCION": "HOO-Prod",
-        "HOO_A_EMBARQUE": "HOO-Emb",
-        "HOO_A_RECIBO": "HOO-Rec",
-        "HOO_A_SUPPLY": "HOO-Supply",
-        "RECIBO_A_RACK": "Rec-Rack",
-        "RECIBO_A_HOI": "Rec-HOI",
-        "RECIBO_A_SUPPLY": "Rec-Supply",
-        "RECIBO_A_HOO": "Rec-HOO",
-        "SUPPLY_A_RACK": "Supply-Rack",
-        "SUPPLY_A_PRODUCCION": "Supply-Prod",
-        "SUPPLY_A_EMBARQUE": "Supply-Emb",
-        "SUPPLY_A_RECIBO": "Supply-Rec",
-        "PRODUCCION_A_SUPPLY": "Prod-Supply",
-        "RACK_A_SUPPLY_STG": "Rack-ASH/AST",
-        "HOO_A_SUPPLY_STG": "HOO-ASH/AST",
-        "SUPPLY_A_SUPPLY_STG": "Supply-ASH/AST",
-        "PRODUCCION_A_SUPPLY_STG": "Prod-ASH/AST",
-        "RETORNO_A_PRODUCCION": "RTN-STG",
-        "RETORNO_A_SUPPLY_STG": "RTN-ASH/AST",
-        "CHAROLAS_A_HOI": "Charolas-HOI",
-        "CHAROLAS_A_SUPPLY": "Charolas-Supply",
-        "CHAROLAS_A_RACK": "Charolas-Rack",
-        "CHAROLAS_A_PRODUCCION": "Charolas-Produccion",
-        "RACK_ENTRE_ALMACENES": "Rack-Rack almacenes",
-        "PRODUCCION_A_WH": "Prod-HOI",
-        "ENTRE_FAMILIAS_LOGISTICAS": "Entre familias",
-        "HOI_OTRAS": "HOI-Otras",
-        "HOO_OTRAS": "HOO-Otras",
-        "RECIBO_OTRAS": "Rec-Otras",
-        "MOVIMIENTOS_REPETIDOS": "Repetidos",
-        "OTROS_MOVIMIENTOS": "Otros"
-    }
+    print("\nEJEMPLOS DE DETALLES:")
+    for reporte in lista_reporte["reportes"]:
 
-    reportes = lista_reporte["reportes"]
-    fechas = {}
+        for categoria, movimientos in reporte[
+            "detalle_por_categoria"
+        ].items():
 
-    for reporte in reportes:
-        fecha = reporte["fecha_laboral"]
-        turno = reporte["turno"]
-        fechas.setdefault(fecha, {}).setdefault(turno, []).append(reporte)
+            if movimientos:
+                print("Categoría:", categoria)
+                pprint.pprint(movimientos)
+                break
 
-    ancho_pantalla = shutil.get_terminal_size((120, 30)).columns
-    ancho_linea = min(ancho_pantalla, 100)
+        else:
+            continue
 
-    print("\n" + "=" * ancho_linea)
-    print("       REPORTE GENERAL DE PRODUCTIVIDAD")
-    print("=" * ancho_linea)
-
-    for fecha, turnos in fechas.items():
-        print(f"\nFECHA LABORAL: {fecha}")
-        print("=" * ancho_linea)
-
-        for turno, registros in turnos.items():
-            print(f"\nTURNO: {turno}")
-            print("-" * ancho_linea)
-
-            # 1. Recortar nombres muy largos si es necesario para evitar desbordes
-            usuarios = [str(r["usuario"])[:12] for r in registros]
-
-            # 2. Calcular ancho real dinámico (incluyendo 2 espacios de separación de tabulate)
-            ancho_categoria = 18  # "MOV. PRODUCTIVOS" mide 16 + 2 espacios
-            ancho_total = 9       # "TOTAL" mide 5 + margen + 2 espacios
-            ancho_max_usuario = max((len(u) for u in usuarios), default=5)
-            ancho_columna_usuario = max(ancho_max_usuario, 6) + 2
-
-            espacio_disponible = ancho_pantalla - ancho_categoria - ancho_total
-            max_columnas = max(1, espacio_disponible // ancho_columna_usuario)
-
-            filas = []
-
-            for categoria, nombre in nombres.items():
-                cantidades = [r["categorias"].get(categoria, 0) for r in registros]
-                if not any(cantidades):
-                    continue
-                filas.append([nombre] + cantidades + [sum(cantidades)])
-
-            filas.append(
-                ["CARGAS"] +
-                [r["cargas_unicas"] for r in registros] +
-                [sum(r["cargas_unicas"] for r in registros)]
-            )
-
-            filas.append(
-                ["MOV. PRODUCTIVOS"] +
-                [r["movimientos_productivos"] for r in registros] +
-                [sum(r["movimientos_productivos"] for r in registros)]
-            )
-
-            # 3. Imprimir en bloques respetando el ancho real
-            for inicio in range(0, len(usuarios), max_columnas):
-                fin = inicio + max_columnas
-                es_ultimo_bloque = fin >= len(usuarios)
-
-                encabezados = ["CATEGORÍA"] + usuarios[inicio:fin]
-                if es_ultimo_bloque:
-                    encabezados.append("TOTAL TURNO")
-
-                filas_grupo = []
-                for fila in filas:
-                    valores = fila[1 + inicio:1 + fin]
-                    nueva_fila = [fila[0]] + valores
-                    # Solo agregamos el total general en el último bloque de columnas
-                    if es_ultimo_bloque:
-                        nueva_fila.append(fila[-1])
-                    filas_grupo.append(nueva_fila)
-
-                print(
-                    tabulate(
-                        filas_grupo,
-                        headers=encabezados,
-                        tablefmt="simple",
-                        numalign="right",
-                        stralign="left"
-                    )
-                )
-
-                if not es_ultimo_bloque:
-                    print("\n--- SIGUIENTES USUARIOS ---\n")
-
-            print()
-
-    print("=" * ancho_linea)
+        break

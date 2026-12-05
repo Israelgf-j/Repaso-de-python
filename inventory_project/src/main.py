@@ -1,11 +1,15 @@
 import sqlite3
 import os
 import sys
+import pickle
+import pathlib as Path
+import subprocess
 import argparse  # <-- Librería clave para manejar la terminal de forma elegante
 from src.queries.consultas import *
 from src.services.Importador import *
 from src.services.Reportes import *
 from src.config import DIR_DATABASE, DIR_DATA
+from src.Productividad import dashboard
 
 # Sube un nivel desde 'src/' para encontrar la raíz del proyecto
 ruta_raiz = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -91,7 +95,42 @@ def ejecutar_reporte_productividad(nombre_csv_productividad):
         print("\n\t[PROCESANDO] Generando Reporte de Productividad...")
         resultado = resumen_productividad_por_usuario(reporte1)
         mostrar_reporte_en_pantalla(resultado)
-        #mostrar_reporte_en_pantalla_consolidado(resultado)
+
+        # ----------------------------------
+        # GUARDAR RESULTADO PARA STREAMLIT
+        # ----------------------------------
+
+        ruta_datos = (
+            Path(__file__).resolve().parent
+            / "productividad"
+            / "datos_productividad.pkl"
+        )
+
+        with open(ruta_datos, "wb") as archivo:
+            pickle.dump(resultado, archivo)
+
+    # ----------------------------------
+    # EJECUTAR STREAMLIT
+    # ----------------------------------
+
+    ruta_dashboard = (
+        Path(__file__).resolve().parent
+        / "productividad"
+        / "dashboard.py"
+    )
+
+    print("DASHBOARD QUE SE VA A EJECUTAR:")
+    print(ruta_dashboard)
+
+    print("EXISTE:", ruta_dashboard.exists())
+
+    subprocess.Popen([
+        sys.executable,
+        "-m",
+        "streamlit",
+        "run",
+        str(ruta_dashboard)
+    ])
 
 
 def main():
@@ -116,9 +155,9 @@ def main():
     args = parser.parse_args()
 
     # Nombres de archivos base (puedes cambiarlos aquí centralizadamente)
-    nombre_csv_capacidad = 'Inv 04 Dic 2026.csv'
+    nombre_csv_capacidad = 'Inv 05 Dic 2026.csv'
     #nombre_csv_productividad = '26 Noviembre 2026 TA.csv'
-    nombre_csv_productividad = '04 Diciembre 2026.csv'
+    nombre_csv_productividad = '04 Diciembre 2026 TA.csv'
     
 
     # 4. Orquestador: Dependiendo de lo que pida el usuario, ejecuta una función u otra
