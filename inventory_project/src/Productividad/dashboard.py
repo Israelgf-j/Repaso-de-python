@@ -1,9 +1,14 @@
-
+import sys
+import pathlib
 import streamlit as st
 import pandas as pd
 import pickle
-from pathlib import Path
+import pathlib
 
+# Agrega la carpeta 'inventory_project' a las rutas de búsqueda de Python
+ROOT_DIR = pathlib.Path(__file__).resolve().parents[2]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.append(str(ROOT_DIR))
 
 from src.Productividad.consultas import (
     preparar_datos,
@@ -41,7 +46,7 @@ st.caption(
 def cargar_datos():
 
     ruta_datos = (
-        Path(__file__).resolve().parent
+        pathlib.Path(__file__).resolve().parent
         / "datos_productividad.pkl"
     )
 

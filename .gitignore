@@ -8,6 +8,7 @@ mi_entorno/
 # con esto excluimos los archivos de nuestro proyecto de inventarios
 inventory_project/data/*.csv
 inventory_project/database/*.db
+inventory_project/src/Productividad/*.pkl
 
 # Caché de Python
 __pycache__/

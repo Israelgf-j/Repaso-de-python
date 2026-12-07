@@ -2,14 +2,14 @@ import sqlite3
 import os
 import sys
 import pickle
-import pathlib as Path
+import pathlib
 import subprocess
 import argparse  # <-- Librería clave para manejar la terminal de forma elegante
 from src.queries.consultas import *
 from src.services.Importador import *
 from src.services.Reportes import *
 from src.config import DIR_DATABASE, DIR_DATA
-from src.Productividad import dashboard
+
 
 # Sube un nivel desde 'src/' para encontrar la raíz del proyecto
 ruta_raiz = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -101,7 +101,7 @@ def ejecutar_reporte_productividad(nombre_csv_productividad):
         # ----------------------------------
 
         ruta_datos = (
-            Path(__file__).resolve().parent
+            pathlib.Path(__file__).resolve().parent
             / "productividad"
             / "datos_productividad.pkl"
         )
@@ -114,23 +114,29 @@ def ejecutar_reporte_productividad(nombre_csv_productividad):
     # ----------------------------------
 
     ruta_dashboard = (
-        Path(__file__).resolve().parent
+        pathlib.Path(__file__).resolve().parent
         / "productividad"
         / "dashboard.py"
     )
 
-    print("DASHBOARD QUE SE VA A EJECUTAR:")
-    print(ruta_dashboard)
+    if not ruta_dashboard.exists():
+        raise FileNotFoundError(
+            f"No existe el dashboard: {ruta_dashboard}"
+        )
 
-    print("EXISTE:", ruta_dashboard.exists())
+    print("\n[STREAMLIT] Iniciando dashboard...")
+    print(f"Dashboard: {ruta_dashboard}")
 
-    subprocess.Popen([
-        sys.executable,
-        "-m",
-        "streamlit",
-        "run",
-        str(ruta_dashboard)
-    ])
+    subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "streamlit",
+            "run",
+            str(ruta_dashboard)
+        ],
+        cwd=pathlib.Path(__file__).resolve().parents[2]
+    )
 
 
 def main():
@@ -157,8 +163,8 @@ def main():
     # Nombres de archivos base (puedes cambiarlos aquí centralizadamente)
     nombre_csv_capacidad = 'Inv 05 Dic 2026.csv'
     #nombre_csv_productividad = '26 Noviembre 2026 TA.csv'
-    nombre_csv_productividad = '04 Diciembre 2026 TA.csv'
-    
+    nombre_csv_productividad = '07 Diciembre 2026.csv'
+
 
     # 4. Orquestador: Dependiendo de lo que pida el usuario, ejecuta una función u otra
     if args.reporte == '24hrs':
