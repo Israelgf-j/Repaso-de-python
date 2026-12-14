@@ -4,6 +4,7 @@ import streamlit as st
 import pandas as pd
 import pickle
 import pathlib
+from graficas import aplicar_linea_meta
 
 # Agrega la carpeta 'inventory_project' a las rutas de búsqueda de Python
 ROOT_DIR = pathlib.Path(__file__).resolve().parents[2]
@@ -116,6 +117,18 @@ fechas = st.sidebar.multiselect(
     format_func=lambda x: x.strftime("%Y-%m-%d")
 )
 
+
+# --- Aqui ponemos una herramienta para poner la barra de los movimientos de un monta y un patin, el limite de los 140 y 160---
+st.sidebar.divider()
+st.sidebar.subheader("Línea de referencia / Meta")
+
+mostrar_meta = st.sidebar.toggle("Activar línea de meta", value=False)
+
+valor_meta1 = st.sidebar.number_input("Valor de la meta", value=140, step=10, disabled=not mostrar_meta)
+valor_meta2 = st.sidebar.number_input("Valor de la meta", value=160, step=10, disabled=not mostrar_meta)
+
+color_meta1 = st.sidebar.color_picker("Color de línea", value="#FF0000", disabled=not mostrar_meta)
+color_meta2 = st.sidebar.color_picker("Color de línea", value="#FFD500", disabled=not mostrar_meta)
 
 # --------------------------------------------------
 # APLICAR FILTROS
@@ -244,6 +257,9 @@ with tab2:
             titulo="Productividad por usuario"
         )
 
+        fig = aplicar_linea_meta(fig, mostrar_meta, valor_meta1, color_meta1)
+        fig = aplicar_linea_meta(fig, mostrar_meta, valor_meta2, color_meta2)
+
         st.plotly_chart(
             fig,
             use_container_width=True
@@ -260,10 +276,7 @@ with tab2:
             titulo="Comparación de usuarios por turno"
         )
 
-        st.plotly_chart(
-            fig_turnos,
-            use_container_width=True
-        )
+        st.plotly_chart(fig_turnos, use_container_width=True)
 
 
 # --------------------------------------------------

@@ -83,8 +83,14 @@ def crear_grafica(
             y=eje_y_real,
             color=color,
             barmode="group",
+            text_auto=True,
             **configuracion
         )
+
+        # (Opcional) Asegura que los números queden por fuera arriba y no se corten
+        #figura.update_traces(textposition="outside")
+        #figura.update_layout(uniformtext_minsize=8, uniformtext_mode="hide")
+
 
     elif tipo_grafica == "Barras agrupadas":
 
@@ -94,8 +100,13 @@ def crear_grafica(
             y=eje_y_real,
             color=color,
             barmode="group",
+            text_auto=True,
             **configuracion
         )
+
+        # (Opcional) Asegura que los números queden por fuera arriba y no se corten
+        #figura.update_traces(textposition="outside")
+        #figura.update_layout(uniformtext_minsize=8, uniformtext_mode="hide")
 
     elif tipo_grafica == "Barras apiladas":
 
@@ -147,4 +158,19 @@ def crear_grafica(
         )
     )
 
+    return figura
+
+
+def aplicar_linea_meta(figura, mostrar_meta, valor_meta, color_meta):
+    if figura is not None and mostrar_meta:
+        # Evita errores si el usuario elige gráfica "Circular" en el Tab 4
+        if figura.data and figura.data[0].type != "pie":
+            figura.add_hline(
+                y=valor_meta,
+                line_color=color_meta,
+                line_dash="dash",
+                line_width=2,
+                annotation_text=f"Meta: {valor_meta}",
+                annotation_position="top left"
+            )
     return figura
