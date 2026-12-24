@@ -16,3 +16,22 @@ mapeo_capacidad = {
         "manufactured_date": "Manufactured Date",
         "received_date": "Received Date"
     }
+
+
+mapeo_capacidad_graficos = {
+    "storage_location": "Storage Location",
+    "location_status": "Location Status",
+    "work_zone": "Work Zone",
+    "verification_code": "Verification Code",
+    "used_capacity": "Used Capacity",
+    "maximum_capacity": "Maximum Capacity",
+    "location_useable": "Location Useable",
+    "reason_code": "Reason Code",
+    "last_activity_date_time": "Last Activity Date/Time",
+    "last_updated_user": "Last Updated User",
+    "warehouse_id": "Warehouse ID",
+    "last_user": "Last User",
+    "last_updated_date": "Last Updated Date",
+    "inserted_user": "Inserted User",
+    "location_id": "Location ID",
+}

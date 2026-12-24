@@ -1,6 +1,6 @@
 import os
 from src.config import DIR_DATA
-from src.settings.Capacidad import mapeo_capacidad
+from src.settings.Capacidad import mapeo_capacidad, mapeo_capacidad_graficos
 from src.settings.Productividad import mapeo_productividad
 from src.services.ManejoCsv import ManejoCSV
 
@@ -56,6 +56,36 @@ def crear_tabla_productividad(cursor):
     return cursor.execute(query)
 
 
+def crear_tabla_capacidad_graficos(cursor):
+
+    cursor.execute("DROP TABLE IF EXISTS inventario_capacidad;")
+    query = """
+    CREATE TABLE inventario_capacidad_graficos (
+        storage_location TEXT,
+        location_status TEXT,
+        work_zone TEXT,
+        verification_code TEXT,
+        used_capacity REAL,
+        maximum_capacity REAL,
+        location_useable TEXT,
+        reason_code TEXT,
+        last_activity_date_time TEXT,
+        last_updated_user TEXT,
+        warehouse_id TEXT,
+        last_user TEXT,
+        last_updated_date TEXT,
+        inserted_user TEXT,
+        location_id TEXT
+    );
+    """
+
+
+    print("\n\tTabla 'inventario_capacidad_graficos' creada exitosamente.")
+    
+    return cursor.execute(query)
+
+
+
 def insertar_datos_capacidad(cursor, csv_name):
     # Construimos la ruta usando la configuración centralizada
     RUTA_CSV = os.path.join(DIR_DATA, csv_name)
@@ -84,4 +114,18 @@ def insertar_datos_productividad(cursor, csv_name):
         print(f"\n\t¡Éxito! Se han importado correctamente {len(fila_transformada)} filas al inventario_productividad.\n")
     else:           
         print("\n\tAdvertencia: No hay datos para insertar.")
-        
+
+
+def insertar_datos_capacidad_graficos(cursor, csv_name):
+
+    RUTA_CSV = os.path.join(DIR_DATA, csv_name)
+
+    fila_transformada, claves_csv_bd = ManejoCSV.leer_CSV(RUTA_CSV, mapeo_capacidad_graficos)
+
+    query = f"INSERT INTO inventario_capacidad_graficos ({',\n'.join(claves_csv_bd.keys())}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+
+    if fila_transformada:
+        cursor.executemany(query, fila_transformada)
+        print(f"\n\t¡Éxito! Se han importado correctamente {len(fila_transformada)} filas al inventario.\n")
+    else:
+        print("\n\tAdvertencia: No hay datos para insertar.")

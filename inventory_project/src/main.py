@@ -110,7 +110,7 @@ def mostrar_reporte_consola(nombre_csv_productividad):
 
     # 2. Guardar resultado para Streamlit
     ruta_base = pathlib.Path(__file__).resolve().parent
-    ruta_datos = ruta_base / "productividad" / "datos_productividad.pkl"
+    ruta_datos = ruta_base / "Productividad" / "datos_productividad.pkl"
     ruta_datos.parent.mkdir(parents=True, exist_ok=True) # Asegura que la carpeta exista
   
     menu_reportes(resultado)
@@ -138,7 +138,7 @@ def mostrar_reporte_dashboard(nombre_csv_productividad):
     print("\n[STREAMLIT] Iniciando dashboard...")
     print(f"Dashboard: {ruta_dashboard}")
 
-    subprocess.Popen(
+    subprocess.run(
         [
             sys.executable,
             "-m",
@@ -175,9 +175,9 @@ def main():
     args = parser.parse_args()
 
     # Nombres de archivos base (puedes cambiarlos aquí centralizadamente)
-    nombre_csv_capacidad = 'Inv 14 Dic 2026 v2.csv'
+    nombre_csv_capacidad = 'Inv 24 Dic 2026ñ.csv'
     #nombre_csv_productividad = '26 Noviembre 2026 TA.csv'
-    nombre_csv_productividad = 'Prod 12 Diciembre 2026.csv'
+    nombre_csv_productividad = 'Prod 23 Diciembre 2026.csv'
 
 
     # 4. Orquestador: Dependiendo de lo que pida el usuario, ejecuta una función u otra
